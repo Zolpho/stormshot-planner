@@ -15,9 +15,21 @@ The planner runs in your browser. It does not connect to your game account. Scor
 
 ## Comparing scoring presets
 
-In **Hero setup** or **All marches**, select **Standard** for a troop factor of 10,000 or **Skill-heavy** for 1,500. The lower factor gives hero skills and shields more influence. Compare which lineups win in each scenario. Scores use different scales. Both factors are planning assumptions.
+In **Hero pairs → Full march**, choose **Report-based** in Hero setup or All marches. Pick a troop type and a role. The planner selects the troop factor automatically. You can leave research off or apply your own Library progress.
 
-Full march evaluates five matching dragons and 15 Soulmarks per eligible hero pair. Balanced uses the same lineup on attack and defense. Choose **Recorded** to exclude projected level 80 bases. Five-skill comparisons use +100 per attribute and exclude gear and runes.
+| Troop type | Attack | Defense |
+| --- | ---: | ---: |
+| Cavalry | 680 | 750 |
+| Infantry | 590 | 650 |
+| Distance | 710 | 810 |
+
+**Balanced** scores each lineup twice using the matching attack and defense factors, then takes the geometric mean of the scores.
+
+Report-based is experimental. The factors estimate the hero share of kills after excluding War Master kills, using 215 sides from 139 battles. The sample includes mixed armies and incomplete troop lists. Only two defenses had a confirmed single troop type, both Cavalry. Kill shares cannot establish damage, shield effectiveness or win probability.
+
+**Standard** remains the default at 10,000. **Skill-heavy** uses 1,500. Lower factors give skills and shields more influence. Compare rankings within a preset because the scores use different scales. Heroes only supports the original presets, since Report-based was calibrated with dragons and Soulmarks.
+
+Full march evaluates five matching dragons and 15 Soulmarks per eligible hero pair. Choose **Recorded** to exclude projected level 80 bases. Five-skill comparisons use +100 per attribute and exclude gear and runes.
 
 ## Keeping your runes
 

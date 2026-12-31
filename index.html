@@ -235,7 +235,8 @@ footer{margin-top:14px;padding:0 2px;border-top:0;gap:6px 18px}
 @media(max-width:590px){.heroConfig select{padding-inline:6px;font-size:12px}.heroConfig .seg.trio button{font-size:12px}}
 @media(min-width:981px){aside.heroConfig{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px}.heroConfig>div{grid-column:1/-1;min-width:0}.heroConfig:has(.field-mark)>.field-master,.heroConfig>.field-mark{grid-column:auto}.heroConfig select{font-size:13px;padding-inline:6px}.heroConfig .field-master select,.heroConfig .field-mark select{font-size:12px}.heroConfig .label,.heroConfig label{margin-bottom:4px}.heroConfig .seg.trio button{min-height:38px;flex-direction:row}.heroConfig .seg.trio svg{width:15px;height:15px}}
 @media(max-width:840px){.heroConfig>div:has([data-key=scope]){grid-column:1/-1}}
-.scoring{grid-column:1/-1;min-width:0}.scoring small{display:block;font-size:12px;line-height:1.4;margin-top:5px;color:var(--muted)}.scoring .seg{max-width:340px}.scoring button{white-space:nowrap}
+.scoring{grid-column:1/-1;min-width:0}.scoring small{display:block;font-size:12px;line-height:1.4;margin-top:5px;color:var(--muted)}.scoring .seg{max-width:370px}.scoring .seg button{flex:1 1 auto;white-space:nowrap;font-size:12px;padding:0 3px}
+@media(max-width:365px){.scoring .seg{flex-direction:column}}
 #content .scoring{padding:12px 0;border-bottom:1px solid var(--line)}
 </style></head><body>
 <header><div class="wrap"><div class="logo"><svg viewBox="0 0 60 60" fill="currentColor" aria-hidden="true"><path d="M4 4 30 12 48 3 43 12 57 24 52 33 45 28 33 27 39 32 29 33 40 47 30 57 11 40 16 42 8 26 23 35 22 28 2 14 19 17ZM27 17 41 23 40 18 33 16Z" fill-rule="evenodd"/><path d="M20 34 31 50 17 40ZM6 21 18 25 13 26Z"/></svg>Stormshot</div><nav id="nav" aria-label="Planner"></nav><div class="tools"><button id="library"></button><button class="icon" id="theme"></button></div></div></header>
@@ -245,6 +246,7 @@ footer{margin-top:14px;padding:0 2px;border-top:0;gap:6px 18px}
 <details id="releases">
 <summary><span class="chip" id="version"></span><span id="latest"></span><span class="history">Version history</span></summary>
 <!-- Add new releases at the top. The first entry supplies the version and summary above. -->
+<article data-version="1.8.0"><h3>Added Report-based scoring for full marches.</h3><ul><li>Choose Report-based in Hero setup or All marches. Troop type and role select the factor automatically.</li><li>Balanced scores the same lineup on attack and defense with separate factors. Library research remains optional.</li><li>This experimental preset estimates hero kill share from war reports. Defense estimates include mixed armies.</li></ul></article>
 <article data-version="1.7.0"><h3>Added full marches, scoring presets and 18 S heroes.</h3><ul><li>Switch between Standard and Skill-heavy scoring in Hero setup or All marches to see which picks change.</li><li>Compare hero pairs with a matching dragon, a Soulmark and your Library research. Lock a choice or search every combination.</li><li>Open All marches to see attack, defense and balanced picks for each troop type.</li></ul></article>
 <article data-version="1.6.0"><h3>Added personal Library research and stat planning.</h3><ul><li>Complete whole trees or enter individual levels. Find which nodes contribute to a stat and see recorded requirements in Enhancement IV.</li><li>Optionally include research in dragon and five-skill hero rankings. Progress stays in this browser.</li></ul></article>
 <article data-version="1.5.0"><h3>Added troop bonuses from hero attributes and war report comparisons.</h3><ul><li>Strength boosts attack, Intelligence boosts defense and Agility boosts health. Command affects march utility.</li><li>Open a ranked pair and enter three counts. Try the implied troop factor for that attack without changing the defaults for other marches.</li></ul></article>
@@ -333,15 +335,35 @@ function showRunes(on){
 const five=()=>hero&&['Attack','Defense','Balanced'].includes(state.priority);
 const full=()=>five()&&state.scope==='Full march';
 const eligible=x=>x.role==='combat'&&x.troop===state.troop&&x.factor&&(five()?x.base80&&(state.bases!=='Recorded'||!x.estimated):state.grade==='All grades'||['UR','SSR'].includes(x.rarity));
-const scoringPresets={'10000':'Standard','1500':'Skill-heavy'};
+const scoringPresets={'10000':'Standard','1500':'Skill-heavy',report:'Report-based'};
+// Full-march estimates from hero kill credit, excluding War Master kills.
+const reportFactors={
+ Cavalry:{Attack:680,Defense:750},
+ Infantry:{Attack:590,Defense:650},
+ Distance:{Attack:710,Defense:810}
+};
+function factorLabel(s){
+ if(s.reference!=='report')return num(+s.reference)+' troop factor';
+ const f=reportFactors[s.troop];
+ return s.priority==='Balanced'?f.Attack+' attack · '+f.Defense+' defense':f[s.priority]+' troop factor'
+}
+function reportMethod(){
+ return '<h3>Report-based · experimental</h3><p>Full march selects the factor for each role. Balanced uses both factors on the same lineup. Research is optional.</p>'+
+ Object.entries(reportFactors).map(([t,f])=>line(t,f.Attack+' attack · '+f.Defense+' defense')).join('')+
+ '<p>We estimated the factors from hero kills as a share of total kills after excluding War Master kills. The sample covered 215 sides from 139 battles. Each player counted equally. We moved smaller groups closer to the overall estimate and rounded to tens.</p><p>Troop type follows the hero pair where troop lists are incomplete or mixed. Only two defenses had a confirmed single troop type, both Cavalry. Treat defense estimates with extra caution. Kill credit cannot establish damage, shield value or win probability.</p>'
+}
 function scoringLabel(){
  return state.trial?'War report trial':scoringPresets[state.reference]||'Custom'
 }
-function scoringSwitch(){
- const buttons=['10000','1500'].map(v=>'<button data-act="scoring" data-val="'+v+'" aria-pressed="'+(!state.trial&&state.reference===v)+'">'+scoringPresets[v]+'</button>').join('');
+function scoringSwitch(all=false){
+ const options=full()||all?['10000','1500','report']:['10000','1500'];
+ const buttons=options.map(v=>'<button data-act="scoring" data-val="'+v+'" aria-pressed="'+(!state.trial&&state.reference===v)+'">'+scoringPresets[v]+'</button>').join('');
  const hint=state.trial?'Report trial for '+state.trial+' attack. Selecting a preset ends the trial.':
   state.reference==='1500'?'Hero skills carry more weight.':state.reference==='10000'?'Default balance of troops and skills.':'Custom value from Model assumptions.';
- return '<div class="scoring"><span class="label">Scoring</span><div class="seg" role="group" aria-label="Scoring">'+buttons+'</div><small>'+num(+state.reference)+' troop factor · '+esc(hint)+'</small></div>'
+ const text=state.reference==='report'?
+  (all?'Experimental · Each march uses its own troop and role factors.':factorLabel(state)+' · Experimental estimate from hero kill share.') :
+  factorLabel(state)+' · '+hint;
+ return '<div class="scoring"><span class="label">Scoring</span><div class="seg" role="group" aria-label="Scoring">'+buttons+'</div><small aria-live="polite">'+esc(text)+'</small></div>'
 }
 function settings(){
  $('config').classList.toggle('heroConfig',hero);
@@ -354,7 +376,7 @@ function settings(){
  $('config').innerHTML='<div class="heading"><h2>'+ico('setup')+(hero?'Hero setup':'Battle setup')+'</h2>'+button('reset',ico('reset')+'Reset')+'</div>'+
  (!hero?seg('target',['Landmark','Estate'],'Target')+seg('mode',['Attack','Hold'],'Objective')+seg('size',['Solo','Rally'],'March type')+(s.target==='Landmark'?seg('foe',T,'Enemy troops','target'):mix)+select('own','Your troops',[['Auto','Auto · best matchup'],...T]):
  seg('troop',T,'March troops','target')+seg('scope',['Full march','Heroes only'],'Compare')+seg('priority',priorities,'Five skills · UR + SSR + S','goalSwitch')+(five()?scoringSwitch():'')+master+(full()?select('mark','Soulmark',[['','Auto · best'],...M.map(x=>[x.id,x.name+' · '+x.troop])]):'')+(five()?select('opponent','Enemy troops',['Mixed',...T,...(s.mix.some(Boolean)&&new Set(s.mix).size>1?[['Custom','Estate mix · '+s.mix.join(' / ')]]:[])])+seg('bases',['All bases','Recorded'],'Level 80 bases'):'')+seg('priority',['Direct factor','Skill links'],'Primary skill comparison')+(!five()?seg('grade',['UR + SSR','All grades'],'Hero pool'):'')+select('pin','Include hero',[['','Any eligible hero'],...combat.map(x=>[x.id,x.name+' · '+x.rarity])]));
- if(five())$('config').innerHTML+='<div class="planHelp"><small>+100 per attribute · No gear or runes<br>'+(full()?'Each pair gets its best available dragon and Soulmark. Select either one to lock it.':'War Master checks Bond eligibility only.')+' All bases includes estimates.</small>'+(state.trial?'<p class="note">'+esc(state.trial)+' attack trial · '+num(+state.reference)+' factor '+button('undoTrial','Undo')+'</p>':'')+'<details><summary>Model assumptions</summary>'+select('reference','Troop factor per round',[...(state.trial?[[state.reference,'Trial · '+num(+state.reference)]]:[]),...['1500','5000','10000','20000'].filter(v=>!state.trial||v!==state.reference)])+select('rounds','Rounds',['1','10','30','60'])+(full()?select('enemyBonus','Opponent troop bonus',[['Auto','Auto · by role'],['500','500%'],['1000','1,000%'],['1500','1,500%'],['2000','2,000%'],['3000','3,000%']]):'')+button('method','How scoring works')+'</details></div>';
+ if(five())$('config').innerHTML+='<div class="planHelp"><small>+100 per attribute · No gear or runes<br>'+(full()?'Each pair gets its best available dragon and Soulmark. Select either one to lock it.':'War Master checks Bond eligibility only. Report-based scoring requires Full march.')+' All bases includes estimates.</small>'+(state.trial?'<p class="note">'+esc(state.trial)+' attack trial · '+num(+state.reference)+' factor '+button('undoTrial','Undo')+'</p>':'')+'<details><summary>Model assumptions</summary>'+select('reference','Troop factor per round',[...(full()?[['report','Auto · Report-based']]:[]),...(state.trial?[[state.reference,'Trial · '+num(+state.reference)]]:[]),...['1500','5000','10000','20000'].filter(v=>!state.trial||v!==state.reference)])+select('rounds','Rounds',['1','10','30','60'])+(full()?select('enemyBonus','Opponent troop bonus',[['Auto','Auto · by role'],['500','500%'],['1000','1,000%'],['1500','1,500%'],['2000','2,000%'],['3000','3,000%']]):'')+button('method','How scoring works')+'</details></div>';
  if(full())for(const opt of $('master').options)opt.disabled=!!opt.value&&by[opt.value].troop!==s.troop;
  if(!hero||five())$('config').insertAdjacentHTML('beforeend',research.control());
  mixnote()
@@ -493,6 +515,11 @@ function refresh(reconfig=true){selectedID='';
  if(state.trial&&(!hero||state.trial!==state.troop||state.priority!=='Attack')){
   state.reference=state.previousReference;delete state.trial;delete state.previousReference
  }
+ // The report fit includes dragon and Soulmark bonuses.
+ if(state.scope==='Heroes only'){
+  if(state.reference==='report')state.reference='10000';
+  if(state.previousReference==='report')state.previousReference='10000'
+ }
  if(reconfig)settings();
  calculate();feature();rankTools();list()
 }
@@ -519,7 +546,7 @@ function guide(){
  state=prev;rows=backup;dialog('All battle scenarios',html)
 }
 function method(){
- if(five())return dialog('Five-skill scoring','<p class="note">These estimates compare hero kits. They cannot predict kills or win rates. The game does not provide the scoring formula.</p><h3>Hero inputs</h3><p>116 of 128 troop specialists have evidence for all five slots, including 18 S heroes. 44 have recorded level 80 bases. Garrison specialists and entrusted heroes are separate. For the others, the scaling attribute, two remaining combat attributes and command use reference medians of 573, 229, 229 and 228. Choose Recorded to exclude projections. Each attribute gets +100. Each Strength point gives 0.2% troop ATK, Intelligence gives 0.2% DEF and Agility gives 0.2% HP. We add both heroes’ contributions to their passives. Stacking across the pair is an assumption. A listed coefficient also adds to the primary skill. Command gives 0.05% march speed and 20 slots per point. These are shown separately because the combat comparison holds force size fixed. No gear or runes. Heroes only uses the War Master for Bond checks. Optional Library research adds the highest attribute bonus before scaling, troop bonuses once per march, skill damage and skill crit rate. This assumes additive stacking before enemy reductions.</p><p>Level 10 skill previews and applicable Bonds are used where readable. Slots 2–4 add troop bonuses. The fifth skill can add another hit, a buff or a conditional effect. Assume Fenrir leads on attack. March-only bonuses are off on defense. Mixed means one third of each enemy type.</p><h3>Full march</h3><p>Auto tests all 5 matching dragons and 15 Soulmarks for each pair. The best combination per pair appears in the rankings. Lock either choice to compare alternatives. Applicable preview stats and research enter once. We add damage and mitigation to the pair’s bonuses, and apply skill crit, critical damage and skill DMG to the skill channel. We divide flat enemy reductions by 100 plus the opponent’s reference bonus. The mean DEF and HP cut boosts offense, and the ATK cut boosts survival. Auto assumes +1,800% on the defending side and +1,500% on the attacking side, rounded from a 15-report sample. Change this under Model assumptions. Active hero effects use their separate skill multipliers. Enemy hero damage reduction has half weight. Actual enemy stats, stacking and timing can change the result. Capacity, active dragon skills, conditional Bloodline effects, Mega bonuses and direct War Master damage are excluded. Pyralis uses inferred Awakening and Resonance. Full Bloodline is unconfirmed on some previews.</p><p>Balanced takes the geometric mean of the same lineup’s attack and defense scores. Assault bonuses apply only on attack and defending bonuses only on defense. The two displayed indexes are averages across roles.</p><h3>Expected effects</h3><p>Each round rolls both primaries and fifth skills independently. On-hit chances also require the primary roll. For a chance p over d rounds the expected active fraction is 1 − (1 − p)ᵈ, capped by elapsed rounds. Effects refresh, separate sources add and matching statuses can help in the same round. Instant hits count once. A conditional bonus uses the estimated active fraction of its required status. Exact timing, shared stacks, counterattacks and dispels remain uncertain.</p><h3>Planner assumptions</h3><p>Every percentage below is converted to a multiplier of 1 plus its fraction. The troop reference is '+num(+state.reference)+' factor and the window is '+state.rounds+' rounds. Change both under Model assumptions. Standard uses a troop factor of 10,000. Skill-heavy lowers it to 1,500 so hero skills and shields carry more weight. Compare rankings within each preset. Scores use different scales. Neither factor is a measured game constant.</p><p>Offense starts with troop reference × ATK × enemy DEF reduction, plus expected primary, extra and ongoing skill factors. Each component uses its own crit chance × (50% + crit damage bonus) as an uplift. We cap troop crit chance at 100% for each possible combination of active effects before averaging. Incentive can raise both rate and damage together. Apply damage dealt including weighted matchup damage, then enemy vulnerability. Divide by troop reference and multiply by 100.</p><p>Survival starts at 100 × the square root of DEF × HP. Multiply by damage reduction, enemy damage reduction, half the enemy ATK cut, half the control chance and shield factor relative to troop reference, each as a separate uplift.</p><p>Attack score = offense⁰·⁷⁵ × survival⁰·²⁵. Defense reverses the exponents. The weights and conversion between troop and skill factors are assumptions. A report includes outside bonuses and cannot isolate these effects.</p><h3>Missing skill previews</h3><p>'+H.filter(h=>h.missing).map(h=>esc(h.name)+' ('+h.missing.join(', ')+')').join(' · ')+'</p>');
+ if(five())return dialog('Five-skill scoring','<p class="note">These estimates compare hero kits. They cannot predict kills or win rates. The game does not provide the scoring formula.</p><h3>Hero inputs</h3><p>116 of 128 troop specialists have evidence for all five slots, including 18 S heroes. 44 have recorded level 80 bases. Garrison specialists and entrusted heroes are separate. For the others, the scaling attribute, two remaining combat attributes and command use reference medians of 573, 229, 229 and 228. Choose Recorded to exclude projections. Each attribute gets +100. Each Strength point gives 0.2% troop ATK, Intelligence gives 0.2% DEF and Agility gives 0.2% HP. We add both heroes’ contributions to their passives. Stacking across the pair is an assumption. A listed coefficient also adds to the primary skill. Command gives 0.05% march speed and 20 slots per point. These are shown separately because the combat comparison holds force size fixed. No gear or runes. Heroes only uses the War Master for Bond checks. Optional Library research adds the highest attribute bonus before scaling, troop bonuses once per march, skill damage and skill crit rate. This assumes additive stacking before enemy reductions.</p><p>Level 10 skill previews and applicable Bonds are used where readable. Slots 2–4 add troop bonuses. The fifth skill can add another hit, a buff or a conditional effect. Assume Fenrir leads on attack. March-only bonuses are off on defense. Mixed means one third of each enemy type.</p><h3>Full march</h3><p>Auto tests all 5 matching dragons and 15 Soulmarks for each pair. The best combination per pair appears in the rankings. Lock either choice to compare alternatives. Applicable preview stats and research enter once. We add damage and mitigation to the pair’s bonuses, and apply skill crit, critical damage and skill DMG to the skill channel. We divide flat enemy reductions by 100 plus the opponent’s reference bonus. The mean DEF and HP cut boosts offense, and the ATK cut boosts survival. Auto assumes +1,800% on the defending side and +1,500% on the attacking side, rounded from a 15-report sample. Change this under Model assumptions. Active hero effects use their separate skill multipliers. Enemy hero damage reduction has half weight. Actual enemy stats, stacking and timing can change the result. Capacity, active dragon skills, conditional Bloodline effects, Mega bonuses and direct War Master damage are excluded. Pyralis uses inferred Awakening and Resonance. Full Bloodline is unconfirmed on some previews.</p><p>Balanced takes the geometric mean of the same lineup’s attack and defense scores. Assault bonuses apply only on attack and defending bonuses only on defense. The two displayed indexes are averages across roles.</p><h3>Expected effects</h3><p>Each round rolls both primaries and fifth skills independently. On-hit chances also require the primary roll. For a chance p over d rounds the expected active fraction is 1 − (1 − p)ᵈ, capped by elapsed rounds. Effects refresh, separate sources add and matching statuses can help in the same round. Instant hits count once. A conditional bonus uses the estimated active fraction of its required status. Exact timing, shared stacks, counterattacks and dispels remain uncertain.</p><h3>Planner assumptions</h3><p>Every percentage below is converted to a multiplier of 1 plus its fraction. Current model · '+factorLabel(state)+' · '+state.rounds+' rounds. Change these under Model assumptions. Standard uses a troop factor of 10,000. Skill-heavy lowers it to 1,500 so hero skills and shields carry more weight. Compare rankings within each preset. Scores use different scales. These factors are planning estimates.</p>'+reportMethod()+'<p>Offense starts with troop reference × ATK × enemy DEF reduction, plus expected primary, extra and ongoing skill factors. Each component uses its own crit chance × (50% + crit damage bonus) as an uplift. We cap troop crit chance at 100% for each possible combination of active effects before averaging. Incentive can raise both rate and damage together. Apply damage dealt including weighted matchup damage, then enemy vulnerability. Divide by troop reference and multiply by 100.</p><p>Survival starts at 100 × the square root of DEF × HP. Multiply by damage reduction, enemy damage reduction, half the enemy ATK cut, half the control chance and shield factor relative to troop reference, each as a separate uplift.</p><p>Attack score = offense⁰·⁷⁵ × survival⁰·²⁵. Defense reverses the exponents. The weights and conversion between troop and skill factors are assumptions. A report includes outside bonuses and cannot isolate these effects.</p><h3>Missing skill previews</h3><p>'+H.filter(h=>h.missing).map(h=>esc(h.name)+' ('+h.missing.join(', ')+')').join(' · ')+'</p>');
  dialog('How rankings work','<h3>Dragon and Soulmark scores</h3><p>Each dragon uses its specialist troop. Auto compares all three troops. A Soulmark only adds applicable rows. Attacks use Assault and enemy Defensive rows. Holding uses Defending and enemy Assault rows. One Soulmark applies per march.</p><p>Landmarks support Attack and Hold against one enemy troop type. Estates support Attack and use the selected weights divided by their sum. Only effects tied to a specific enemy are weighted. Infantry counters Cavalry, Cavalry counters Distance, and Distance counters Infantry.</p><p class="note">'+notes+' The planner uses judgment-based weights to favor offense on attack and survivability on hold. The point values are estimates without calibration against battle reports.</p>'+
  '<h3>Scoring in points</h3><p>The weights below are planner assumptions. The game previews provide the bonus values. They do not supply the scoring formula.</p><p>On attack, ATK, DEF and HP receive weights of 50%, 25% and 25%. On hold they receive 20%, 40% and 40%. Enemy reductions count with the opposite weights. Damage and mitigation count 2 to 1 on attack, 1 to 2 on hold. Hero skill damage, enemy hero damage reduction and crit rate count once. Critical damage counts half. A troop advantage adds 60 points and a disadvantage subtracts 60, weighted by the opposing mix.</p><p>Solo adds one point per 1,000 extra march slots. Rally uses one per 2,500 extra rally slots, assuming the rally leader supplies the bonus. Hold uses the chosen capacity as a planning preference. Toggle the march type to see both. March speed, active skills, timing, conditional Bloodline skills and utility are displayed separately from the score.</p>'+
  '<h3>Library research</h3><p>When enabled, matching research contributes to troop stats, opponent reductions, hero skill damage and crit rate, and capacity. Mega bonuses, War Master damage and unverified partial values are excluded. All research totals are before opposing reductions.</p><h3>Evidence limits</h3><p>Dragon values come from Attributes Preview. Full Bloodline is a target, but the game does not label every preview as 100%. '+projectionNote+' Soulmarks use level 60 previews. Identical scores share a rank.</p>'+
@@ -560,7 +587,7 @@ function inspectKills(){
   const actual=100*h/(h+t);
   html+='<h3>Excluding the War Master</h3>'+line('Reported hero share',num(actual)+'%')+line('Modeled skill share',num(skillMix(x))+'%')+line('Reported minus modeled',fmt(actual-skillMix(x))+' pp');
   if(h&&t){
-   const ref=Math.round(Number(state.reference)*x.skillOutput/x.troopOutput*t/h);
+   const ref=Math.round(x.ref*x.skillOutput/x.troopOutput*t/h);
    if(Number.isSafeInteger(ref)&&ref>0){
     html+='<p>If the skill share matched kill credit, the implied troop factor would be <b>'+num(ref)+'</b>. This is a sensitivity test. The game’s damage formula remains unknown.</p>';
     if(x.attack)html+=button('tryFactor','Try this factor for '+esc(state.troop)+' attack','outline',ref);
@@ -580,7 +607,7 @@ function details(i){
   if(x.mean){
    html+=loadNotes(x);
    if(x.a.previewOnly||x.b.previewOnly)html+='<p class="note">Skill 5 uses preview text for '+[x.a,x.b].filter(h=>h.previewOnly).map(h=>esc(h.name)).join(' and ')+'. Its maximum is unconfirmed.</p>';
-   html+='<p>'+esc(reason(x))+'</p><p>Level 80 · +100 in each attribute · '+state.rounds+' rounds · '+state.opponent+' enemy · '+scoringLabel()+' ('+num(+state.reference)+') · no gear or runes</p>';
+   html+='<p>'+esc(reason(x))+'</p><p>Level 80 · +100 in each attribute · '+state.rounds+' rounds · '+state.opponent+' enemy · '+scoringLabel()+' ('+factorLabel(state)+') · no gear or runes</p>';
    if(!x.balanced)html+=(x.dragon?'':line('Modeled skill share',num(skillMix(x))+'%')+line('Modeled troop share',num(100-skillMix(x))+'%'))+checkReport(x);
    if(i===0&&rows[1])html+=button('compare','Compare with runner-up','outline',1)
   }
@@ -709,6 +736,7 @@ document.addEventListener('click',e=>{
   const inDialog=b.closest('dialog')!==null;
   if(state.trial||state.reference!==val){
    delete state.trial;delete state.previousReference;
+   if(val==='report'&&!full()){state.scope='Full march';state.master='';state.mark=''}
    state.reference=val;
    refresh();
    if(inDialog)allMarchCards();
@@ -1009,7 +1037,7 @@ function marchOptions(s){
  return loads
 }
 function bestMarch(p,s,loads){
- const side=priority=>battleModel.run(p,{...s,priority,library:research.bonuses(s.troop,priority==='Defense')});
+ const side=priority=>battleModel.run(p,{...s,priority,reference:s.reference==='report'?reportFactors[s.troop][priority]:s.reference,library:research.bonuses(s.troop,priority==='Defense')});
  const a=s.priority==='Defense'?null:side('Attack'),b=s.priority==='Attack'?null:side('Defense');
  let best=null,score=-1;
  const alternatives=[];
@@ -1038,6 +1066,7 @@ function supports(x){
 function sideLines(x){
  const l=x.load,m=x.mean;
  return '<h3>'+(x.attack?'Attack':'Defense')+' · '+num(x.score)+'</h3>'+
+ line('Troop factor',num(x.ref))+
  line('Offense / survival',num(x.offense)+' / '+num(x.survival))+
  line('Dragon + Soulmark · ATK / DEF / HP',l.core.map(pct).join(' / '))+
  line('Dragon + Soulmark · damage / mitigation',pct(l.dmg)+' / '+pct(l.red))+
@@ -1064,7 +1093,7 @@ function loadNotes(x){
 }
 function allMarchCards(){
  const previous=state,oldRows=rows;
- let html=scoringSwitch()+'<p>Best complete marches against '+esc(previous.opponent.toLowerCase())+' troops. All choices unlocked. Est. marks a projected level 80 base. '+previous.bases+' · '+previous.rounds+' rounds · '+(research.bonuses(previous.troop,false)?'research on':'research off')+'. Balanced uses the same lineup for attack and defense.</p>';
+ let html=scoringSwitch(true)+'<p>Best complete marches against '+esc(previous.opponent.toLowerCase())+' troops. All choices unlocked. Est. marks a projected level 80 base. '+previous.bases+' · '+previous.rounds+' rounds · '+(research.bonuses(previous.troop,false)?'research on':'research off')+'. Balanced uses the same lineup for attack and defense.</p>';
  try{
   for(const troop of T){
    html+='<h3>'+troop+'</h3><div class="matrix nine">';
@@ -1073,7 +1102,7 @@ function allMarchCards(){
      (previous.trial!==troop||priority!=='Attack')?previous.previousReference:previous.reference,master:'',mark:'',pin:''};
     calculate();
     const x=rows[0];
-    html+=button('loadMarch','<span class="label">'+priority+' · '+num(x.score)+(previous.trial===troop&&priority==='Attack'?' · Trial':'')+'</span>'+pairname(x)+'<small>'+num(x.offense)+' offense · '+num(x.survival)+' survival</small>','choice',troop+'-'+priority)
+    html+=button('loadMarch','<span class="label">'+priority+' · '+num(x.score)+(previous.trial===troop&&priority==='Attack'?' · Trial':'')+'</span>'+pairname(x)+'<small>'+(state.reference==='report'?factorLabel(state)+'<br>':'')+num(x.offense)+' offense · '+num(x.survival)+' survival</small>','choice',troop+'-'+priority)
    }
    html+='</div>'
   }
