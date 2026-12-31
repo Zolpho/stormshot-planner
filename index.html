@@ -187,6 +187,7 @@ footer{margin-top:14px;padding:0 2px;border-top:0;gap:6px 18px}
 .runner{padding:18px 26px;border-top:1px solid var(--line)}.runner .heading{margin-bottom:8px}.runner p{font-size:13px;margin:10px 0 0;color:var(--muted)}
 @media(min-width:981px){aside.heroConfig{gap:12px;justify-content:flex-start}.scene.duo .second{width:27%;object-position:47% 20%}.scene.duo .first{right:21%}}
 @media(max-width:720px){.runner{padding:14px 18px}}
+.report-check{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:12px}.report-check summary{cursor:pointer;font-weight:700}.report-check input{width:100%;margin:4px 0 10px}.report-check label{display:block}
 </style></head><body>
 <header><div class="wrap"><div class="logo"><svg viewBox="0 0 60 60" fill="currentColor" aria-hidden="true"><path d="M4 4 30 12 48 3 43 12 57 24 52 33 45 28 33 27 39 32 29 33 40 47 30 57 11 40 16 42 8 26 23 35 22 28 2 14 19 17ZM27 17 41 23 40 18 33 16Z" fill-rule="evenodd"/><path d="M20 34 31 50 17 40ZM6 21 18 25 13 26Z"/></svg>Stormshot</div><nav id="nav" aria-label="Planner"></nav><div class="tools"><button id="library"></button><button class="icon" id="theme"></button></div></div></header>
 <main class="wrap"><div id="battle"><div class="top"><aside id="config" class="box" aria-label="Battle setup"></aside><section class="feature" id="feature" aria-live="polite"></section></div>
@@ -195,6 +196,7 @@ footer{margin-top:14px;padding:0 2px;border-top:0;gap:6px 18px}
 <details id="releases">
 <summary><span class="chip" id="version"></span><span id="latest"></span><span class="history">Version history</span></summary>
 <!-- Add new releases at the top. The first entry supplies the version and summary above. -->
+<article data-version="1.5.0"><h3>Added troop bonuses from hero attributes and war report comparisons.</h3><ul><li>Strength boosts attack, Intelligence boosts defense and Agility boosts health. Command affects march utility.</li><li>Open a ranked pair and enter three counts. Try the implied troop factor for that attack without changing the defaults for other marches.</li></ul></article>
 <article data-version="1.4.0"><h3>Added five-skill hero rankings for attack and defense.</h3><ul><li>Compare 98 marching UR and SSR heroes with +100 in each attribute, no gear or runes. Filter to recorded level 80 bases.</li><li>Inspect primary hits, sustained damage, passive bonuses and partner effects.</li></ul></article>
 <article data-version="1.3.2"><h3>Made Estate attack-only and updated roster order.</h3>
 <ul><li>Hold is available for landmarks. Selecting Estate switches the objective to Attack.</li>
@@ -282,7 +284,7 @@ function settings(){
  $('config').innerHTML='<div class="heading"><h2>'+ico('setup')+(hero?'Hero setup':'Battle setup')+'</h2>'+button('reset',ico('reset')+'Reset')+'</div>'+
  (!hero?seg('target',['Landmark','Estate'],'Target')+seg('mode',['Attack','Hold'],'Objective')+seg('size',['Solo','Rally'],'March type')+(s.target==='Landmark'?seg('foe',T,'Enemy troops','target'):mix)+select('own','Your troops',[['Auto','Auto · best matchup'],...T]):
  seg('troop',T,'March troops','target')+select('master','War Master',[['','No War Master'],...dragonRoster.map(x=>[x.id,x.name+' · '+x.troop])])+seg('priority',['Attack','Defense'],'Five skills · UR + SSR')+(five()?select('opponent','Enemy troops',['Mixed',...T])+seg('bases',['All bases','Recorded'],'Level 80 bases'):'')+seg('priority',['Direct factor','Skill links'],'Primary skill comparison')+(!five()?seg('grade',['UR + SSR','All grades'],'Hero pool'):'')+select('pin','Include hero',[['','Any eligible hero'],...combat.map(x=>[x.id,x.name+' · '+x.rarity])]));
- if(five())$('config').innerHTML+='<div><small>+100 per attribute · No gear or runes<br>War Master checks Bond eligibility only. All bases includes estimates.</small><details><summary>Model assumptions</summary>'+select('reference','Troop factor per round',['5000','10000','20000'])+select('rounds','Rounds',['1','10','30','60'])+button('method','How scoring works')+'</details></div>';
+ if(five())$('config').innerHTML+='<div><small>+100 per attribute · No gear or runes<br>War Master checks Bond eligibility only. All bases includes estimates.<br>Open a pair to compare a war report.</small>'+(state.trial?'<p class="note">'+esc(state.trial)+' attack trial · '+num(+state.reference)+' factor '+button('undoTrial','Undo')+'</p>':'')+'<details><summary>Model assumptions</summary>'+select('reference','Troop factor per round',[...(state.trial?[[state.reference,'Trial · '+num(+state.reference)]]:[]),...['1500','5000','10000','20000'].filter(v=>!state.trial||v!==state.reference)])+select('rounds','Rounds',['1','10','30','60'])+button('method','How scoring works')+'</details></div>';
  mixnote()
 }
 function weights(){const s=state;if(s.target==='Landmark')return T.map(x=>+(x===s.foe));let total=s.mix.reduce((a,b)=>a+b,0);return s.mix.map(x=>total?x/total:1/3)}
@@ -411,6 +413,9 @@ function list(){
 }
 function matches(txt,q){const f=v=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');return f(txt).includes(f(q))}
 function refresh(reconfig=true){selectedID='';
+ if(state.trial&&(!hero||state.trial!==state.troop||state.priority!=='Attack')){
+  state.reference=state.previousReference;delete state.trial;delete state.previousReference
+ }
  if(reconfig)settings();
  calculate();feature();rankTools();list()
 }
@@ -428,9 +433,9 @@ function six(){
   for(const troop of T){
    html+='<h3>'+troop+'</h3><div class="matrix">';
    for(const priority of ['Attack','Defense']){
-    state={...previous,troop,priority,master:bestDragon(troop),pin:''};calculate();
+    state={...previous,troop,priority,reference:previous.trial&&(previous.trial!==troop||priority!=='Attack')?previous.previousReference:previous.reference,master:bestDragon(troop),pin:''};calculate();
     const best=rows[0];
-    html+=button('loadMarch','<span class="label">'+priority+' · '+num(best.score)+'</span>'+pairname(best)+'<small>'+esc(reason(best))+'</small>','choice',troop+'-'+priority)
+    html+=button('loadMarch','<span class="label">'+priority+' · '+num(best.score)+(previous.trial===troop&&priority==='Attack'?' · Trial':'')+'</span>'+pairname(best)+'<small>'+esc(reason(best))+'</small>','choice',troop+'-'+priority)
    }
    html+='</div>'
   }
@@ -453,7 +458,7 @@ function guide(){
  state=prev;rows=backup;dialog('All battle scenarios',html)
 }
 function method(){
- if(five())return dialog('Five-skill scoring','<p class="note">These estimates compare hero kits. They cannot predict kills or win rates. The game does not provide the scoring formula.</p><h3>Hero inputs</h3><p>98 of 109 marching UR and SSR heroes have evidence for all five slots. 26 have recorded level 80 bases. For the others, the scaling attribute, two remaining combat attributes and command use reference medians of 573, 229, 229 and 228. Choose Recorded to exclude projections. Each attribute gets +100. Only a listed scaling coefficient adds to primary factor. No gear, runes, dragon stats or account bonuses.</p><p>Level 10 skill previews and applicable Bonds are used where readable. Slots 2–4 add troop bonuses. The fifth skill can add another hit, a buff or a conditional effect. Assume Fenrir leads on attack. March-only bonuses are off on defense. Mixed means one third of each enemy type.</p><h3>Expected effects</h3><p>Each round rolls both primaries and fifth skills independently. On-hit chances also require the primary roll. For a chance p over d rounds the expected active fraction is 1 − (1 − p)ᵈ, capped by elapsed rounds. Effects refresh, separate sources add and matching statuses can help in the same round. Instant hits count once. A conditional bonus uses the estimated active fraction of its required status. Exact timing, shared stacks, counterattacks and dispels remain uncertain.</p><h3>Planner assumptions</h3><p>Every percentage below is converted to a multiplier of 1 plus its fraction. The troop reference is '+num(+state.reference)+' factor and the window is '+state.rounds+' rounds. Change both under Model assumptions.</p><p>Offense starts with troop reference × ATK × enemy DEF reduction, plus expected primary, extra and ongoing skill factors. Each component uses its own crit chance × (50% + crit damage bonus) as an uplift. Apply damage dealt including weighted matchup damage, then enemy vulnerability. Divide by troop reference and multiply by 100.</p><p>Survival starts at 100 × the square root of DEF × HP. Multiply by damage reduction, enemy damage reduction, half the enemy ATK cut, half the control chance and shield factor relative to troop reference, each as a separate uplift.</p><p>Attack score = offense⁰·⁷⁵ × survival⁰·²⁵. Defense reverses the exponents. The weights and conversion between troop and skill factors are assumptions. A report includes outside bonuses and cannot isolate these effects.</p><h3>Missing skill previews</h3><p>'+H.filter(h=>h.missing).map(h=>esc(h.name)+' ('+h.missing.join(', ')+')').join(' · ')+'</p>');
+ if(five())return dialog('Five-skill scoring','<p class="note">These estimates compare hero kits. They cannot predict kills or win rates. The game does not provide the scoring formula.</p><h3>Hero inputs</h3><p>98 of 109 marching UR and SSR heroes have evidence for all five slots. 26 have recorded level 80 bases. For the others, the scaling attribute, two remaining combat attributes and command use reference medians of 573, 229, 229 and 228. Choose Recorded to exclude projections. Each attribute gets +100. Each Strength point gives 0.2% troop ATK, Intelligence gives 0.2% DEF and Agility gives 0.2% HP. We add both heroes’ contributions to their passives. Stacking across the pair is an assumption. A listed coefficient also adds to the primary skill. Command gives 0.05% march speed and 20 slots per point. These are shown separately because the combat comparison holds force size fixed. No gear, runes, dragon stats or account bonuses.</p><p>Level 10 skill previews and applicable Bonds are used where readable. Slots 2–4 add troop bonuses. The fifth skill can add another hit, a buff or a conditional effect. Assume Fenrir leads on attack. March-only bonuses are off on defense. Mixed means one third of each enemy type.</p><h3>Expected effects</h3><p>Each round rolls both primaries and fifth skills independently. On-hit chances also require the primary roll. For a chance p over d rounds the expected active fraction is 1 − (1 − p)ᵈ, capped by elapsed rounds. Effects refresh, separate sources add and matching statuses can help in the same round. Instant hits count once. A conditional bonus uses the estimated active fraction of its required status. Exact timing, shared stacks, counterattacks and dispels remain uncertain.</p><h3>Planner assumptions</h3><p>Every percentage below is converted to a multiplier of 1 plus its fraction. The troop reference is '+num(+state.reference)+' factor and the window is '+state.rounds+' rounds. Change both under Model assumptions. Try 1,500 for a skill-heavy scenario. The 10,000 default is a sensitivity baseline. Neither is a measured game constant.</p><p>Offense starts with troop reference × ATK × enemy DEF reduction, plus expected primary, extra and ongoing skill factors. Each component uses its own crit chance × (50% + crit damage bonus) as an uplift. Apply damage dealt including weighted matchup damage, then enemy vulnerability. Divide by troop reference and multiply by 100.</p><p>Survival starts at 100 × the square root of DEF × HP. Multiply by damage reduction, enemy damage reduction, half the enemy ATK cut, half the control chance and shield factor relative to troop reference, each as a separate uplift.</p><p>Attack score = offense⁰·⁷⁵ × survival⁰·²⁵. Defense reverses the exponents. The weights and conversion between troop and skill factors are assumptions. A report includes outside bonuses and cannot isolate these effects.</p><h3>Missing skill previews</h3><p>'+H.filter(h=>h.missing).map(h=>esc(h.name)+' ('+h.missing.join(', ')+')').join(' · ')+'</p>');
  dialog('How rankings work','<h3>Dragon and Soulmark scores</h3><p>Each dragon uses its specialist troop. Auto compares all three troops. A Soulmark only adds applicable rows. Attacks use Assault and enemy Defensive rows. Holding uses Defending and enemy Assault rows. One Soulmark applies per march.</p><p>Landmarks support Attack and Hold against one enemy troop type. Estates support Attack and use the selected weights divided by their sum. Only effects tied to a specific enemy are weighted. Infantry counters Cavalry, Cavalry counters Distance, and Distance counters Infantry.</p><p class="note">'+notes+' The planner uses judgment-based weights to favor offense on attack and survivability on hold. The point values are estimates without calibration against battle reports.</p>'+
  '<h3>Scoring in points</h3><p>The weights below are planner assumptions. The game previews provide the bonus values. They do not supply the scoring formula.</p><p>On attack, ATK, DEF and HP receive weights of 50%, 25% and 25%. On hold they receive 20%, 40% and 40%. Enemy reductions count with the opposite weights. Damage and mitigation count 2 to 1 on attack, 1 to 2 on hold. Hero skill damage, enemy hero damage reduction and crit rate count once. Critical damage counts half. A troop advantage adds 60 points and a disadvantage subtracts 60, weighted by the opposing mix.</p><p>Solo adds one point per 1,000 extra march slots. Rally uses one per 2,500 extra rally slots, assuming the rally leader supplies the bonus. Hold uses the chosen capacity as a planning preference. Toggle the march type to see both. March speed, active skills, timing, conditional Bloodline skills and utility are displayed separately from the score.</p>'+
  '<h3>Evidence limits</h3><p>Dragon values come from Attributes Preview. Full Bloodline is a target, but the game does not label every preview as 100%. '+projectionNote+' Soulmarks use level 60 previews. Identical scores share a rank.</p>'+
@@ -462,7 +467,7 @@ function method(){
 function detailLines(x){
  if(x.mean){
   const m=x.mean;
-  return [[state.priority+' score',num(x.score)],['Offense index',num(x.offense)],['Survival index',num(x.survival)],['Base attributes',x.estimated?'Includes estimates':'Recorded'],['Primary factor / round',num(x.primary)],['Additional hits / round',num(m.hit)],['Ongoing factor / round',num(m.dot)],['Total skill factor / round',num(x.skill)],['ATK',pct(m.atk)],['DEF',pct(m.def)],['HP',pct(m.hp)],['Damage dealt',pct(m.dmg)],['Damage vs '+x.enemy+' · weighted',pct(m.vs*x.share)],['Damage reduction',pct(m.guard)],['Enemy damage taken',pct(m.expose)],['Enemy damage dealt',pct(-m.weaken)],['Enemy ATK',pct(-m.cut)],['Enemy DEF',pct(-m.pierce)],['Crit chance',pct(m.crit)],['Crit damage',pct(m.cd)],['Hero skill crit chance',pct(m.skillCrit)],['Hero skill crit damage',pct(m.skillCD)],['Shield factor',num(m.shield)],['Control · half weight',pct((m.stop+m.silence)/2)],['Partner conditions',x.links.map(l=>l.e).join(', ')||'None']];
+  return [[state.priority+' score',num(x.score)],['Offense index',num(x.offense)],['Survival index',num(x.survival)],['Base attributes',x.estimated?'Includes estimates':'Recorded'],['Primary factor / round',num(x.primary)],['Additional hits / round',num(m.hit)],['Ongoing factor / round',num(m.dot)],['Total skill factor / round',num(x.skill)],['Skill share of modeled output',num(skillMix(x))+'%'],['ATK',pct(m.atk)],['DEF',pct(m.def)],['HP',pct(m.hp)],['Damage dealt',pct(m.dmg)],['Damage vs '+x.enemy+' · weighted',pct(m.vs*x.share)],['Damage reduction',pct(m.guard)],['Enemy damage taken',pct(m.expose)],['Enemy damage dealt',pct(-m.weaken)],['Enemy ATK',pct(-m.cut)],['Enemy DEF',pct(-m.pierce)],['Crit chance',pct(m.crit)],['Crit damage',pct(m.cd)],['Hero skill crit chance',pct(m.skillCrit)],['Hero skill crit damage',pct(m.skillCD)],['Shield factor',num(m.shield)],['Control · half weight',pct((m.stop+m.silence)/2)],['Partner conditions',x.links.map(l=>l.e).join(', ')||'None']];
  }
  if(hero)return [['Primary factor / round',num(x.score)],['First hero',x.a.name],['Trigger × factor',x.A.rate+'% × '+num(x.A.factor)],['Second hero',x.b.name],['Trigger × factor',x.B.rate+'% × '+num(x.B.factor)],['Matched Bonds',(+x.A.ok + +x.B.ok)+' / 2'],['Skill links',x.links.map(l=>l.e).join(', ')||'None identified']];
  return [['Fit score',num(x.score)],['Attack',pct(x.core[0])],['Defense',pct(x.core[1])],['Health',pct(x.core[2])],...['ATK','DEF','HP'].map((k,i)=>['Enemy '+k,pct(-x.cuts[i])]),['Damage bonuses',pct(x.dmg)],['Damage reduction',pct(x.red)],['Hero skill damage',pct(x.skill)],['Enemy hero skill damage',pct(-x.weaken)],['Hero skill crit rate',pct(x.crit)],['Hero skill critical damage',pct(x.cd)],['Extra march capacity',fmt(x.march)],['Rally capacity',fmt(x.rallyCap)],['March speed',pct(x.speed)]]
@@ -472,6 +477,37 @@ function compare(i){
  dialog('Compare with top pick','<div class="twins"><div>'+pairname(a)+'</div><div>'+pairname(b)+'</div></div><div class="cmp"><b>Metric</b><b>Top pick</b><b>Rank '+b.rank+'</b>'+detailLines(a).map(([label,n],k)=>'<span>'+label+'</span><b>'+esc(n)+'</b><b>'+esc(other[k][1])+'</b>').join('')+'</div><h3>What changes</h3><p>'+esc(reason(b))+'</p>'+button('detail','Inspect this pairing '+ico('arrow'),'btn',i))
 }
 const card=(o,more='')=>'<div><div class="pair"><div class="thumbs">'+img(o)+'</div><b>'+esc(o.name)+'</b></div>'+more+'<br>'+button('item','Full profile '+ico('arrow'),'flat',o.id)+'</div>';
+function skillMix(x){
+ return 100*x.skillOutput/(x.skillOutput+x.troopOutput)
+}
+function checkReport(x){
+ return '<details class="report-check"><summary>Compare this pair with a war report</summary><p>Use one side of a battle with this pair. Enter the header Kills and both lines from Troops Overview. Use 0 only when the report shows zero. Troop rows already include hero kills.</p>'+
+ ['Total kills','Hero kills','War Masters Skill Lethality'].map((s,i)=>'<label>'+s+'<input autocomplete="off" inputmode="numeric" data-count="'+i+'"></label>').join('')+
+ '<div aria-live="polite" id="reportSplit" data-row="'+x.i+'"></div><p>Kill credit can differ from damage dealt. Support effects can help other units score kills. Actual loadouts, tiers and rally leaders can change these shares. Entries stay in this dialog.</p></details>'
+}
+function inspectKills(){
+ const output=$('reportSplit'),x=rows[+output.dataset.row];
+ const counts=[...$('content').querySelectorAll('[data-count]')].map(q=>q.value.trim());
+ if(counts.some(v=>!v)){output.textContent='Enter all three counts.';return}
+ const [n,h,w]=counts.map(v=>/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(v)?Number(v.replaceAll(',','')):NaN);
+ if(![n,h,w].every(Number.isSafeInteger)||!n||h+w>n){output.textContent='Check the counts. Total kills must be positive and cover both other entries.';return}
+ const t=n-h-w;
+ const row=(s,v)=>line(s,num(v)+' · '+num(100*v/n)+'%');
+ let html=row('Hero skills',h)+row('Other troop kills',t)+row('War Master',w);
+ if(h+t){
+  const actual=100*h/(h+t);
+  html+='<h3>Excluding the War Master</h3>'+line('Reported hero share',num(actual)+'%')+line('Modeled skill share',num(skillMix(x))+'%')+line('Reported minus modeled',fmt(actual-skillMix(x))+' pp');
+  if(h&&t){
+   const ref=Math.round(Number(state.reference)*x.skillOutput/x.troopOutput*t/h);
+   if(Number.isSafeInteger(ref)&&ref>0){
+    html+='<p>If the skill share matched kill credit, the implied troop factor would be <b>'+num(ref)+'</b>. This is a sensitivity test. The game’s damage formula remains unknown.</p>';
+    if(x.attack)html+=button('tryFactor','Try this factor for '+esc(state.troop)+' attack','outline',ref);
+   }
+  }
+ }else html+='<p>All kills went to the War Master. No hero and troop comparison is available.</p>';
+ output.innerHTML=html
+}
+
 function details(i){
  const x=rows[i],tie=rows.filter(y=>y.rank===x.rank&&y!==x);
  let html='<div class="tags">'+chip('Rank '+x.rank,'trophy')+chip(x.t,x.t)+'</div>';
@@ -481,6 +517,7 @@ function details(i){
    return '<p class="note"><b>'+esc(provider||l.from.name)+' → '+esc(l.e)+' → '+esc(l.to.fifthName||l.to.name)+'</b><br>'+esc(linkText(l))+'</p>'}).join(''):'<p>No verified cross-trigger between these two skills. Each hero rolls independently in this estimate.</p>');
   if(x.mean){
    html+='<p>'+esc(reason(x))+'</p><p>Level 80 · +100 in each attribute · '+state.rounds+' rounds · '+state.opponent+' enemy · no gear or runes</p>';
+   html+=line('Modeled skill share',num(skillMix(x))+'%')+line('Modeled troop share',num(100-skillMix(x))+'%')+checkReport(x);
    if(i===0&&rows[1])html+=button('compare','Compare with runner-up','outline',1)
   }
   if(!x.mean&&i===0){
@@ -492,7 +529,7 @@ function details(i){
   }
   html+='<div class="twins">'+[x.a,x.b].map((v,k)=>{
    let y=k?x.B:x.A;
-   if(x.mean)return card(v,'<h3>'+(v.estimated?'Estimated':'Recorded')+' base + 100</h3><p>STR / INT / AGI / CMD<br>'+y.attrs.join(' / ')+'</p><h3>1 · '+esc(v.skill)+'</h3><p>'+esc(y.why)+' · '+y.rate+'% × ('+num(y.raw)+' + '+num(y.scaling)+') = '+num(y.value)+' per round</p><p>'+esc(v.effects)+'</p>'+v.passives.map(([k,n,label],j)=>line((j+2)+' · '+label,pct(n))).join('')+'<h3>5 · '+esc(v.fifthName||'Fifth skill')+'</h3><p>'+esc(v.fifth)+'</p>'+(y.note?'<p class="note">'+esc(y.note)+'</p>':'')+y.packets.map(p=>line('Skill '+p.slot+' · per round',num(p.prob*100)+'%')+(p.status?line(p.status+' uptime',num(p.coverage*100)+'%'):'')+(p.requires?line(p.requires+' available',num(p.condition*100)+'%'):'')).join(''));
+   if(x.mean)return card(v,'<h3>'+(v.estimated?'Estimated':'Recorded')+' base + 100</h3><p>STR / INT / AGI / CMD<br>'+y.attrs.join(' / ')+'</p>'+line('ATK from STR',pct(y.troopStats.atk))+line('DEF from INT',pct(y.troopStats.def))+line('HP from AGI',pct(y.troopStats.hp))+line('Speed from CMD',pct(y.attrs[3]*.05))+line('Approx. slots from CMD',fmt(y.attrs[3]*20))+'<h3>1 · '+esc(v.skill)+'</h3><p>'+esc(y.why)+' · '+y.rate+'% × ('+num(y.raw)+' + '+num(y.scaling)+') = '+num(y.value)+' per round</p><p>'+esc(v.effects)+'</p>'+v.passives.map(([k,n,label],j)=>line((j+2)+' · '+label,pct(n))).join('')+'<h3>5 · '+esc(v.fifthName||'Fifth skill')+'</h3><p>'+esc(v.fifth)+'</p>'+(y.note?'<p class="note">'+esc(y.note)+'</p>':'')+y.packets.map(p=>line('Skill '+p.slot+' · per round',num(p.prob*100)+'%')+(p.status?line(p.status+' uptime',num(p.coverage*100)+'%'):'')+(p.requires?line(p.requires+' available',num(p.condition*100)+'%'):'')).join(''));
    return card(v,'<h3>'+esc(v.skill)+'</h3><p>'+esc(y.why)+' · '+y.rate+'% × '+num(y.factor)+' = '+num(y.value)+'</p><p>'+esc(v.effects)+'</p>'+(v.fifth?'<p><b>'+esc(v.fifthName||'Fifth skill')+'</b><br>'+esc(v.fifth)+'</p>':''))
   }).join('')+'</div><p>Skill changes shown with arrows require the indicated conditions or enhancements. Check the profile for details. Hero order here is for display. Follow any lead requirement.</p>';
  }else{
@@ -560,6 +597,7 @@ function bestDragon(t){
  return D.filter(x=>x.troop===t).flatMap(d=>M.map(m=>evaluate(d,m))).sort((a,b)=>b.score-a.score)[0].a.id
 }
 function change(k,v){
+ if(k==='reference'){delete state.trial;delete state.previousReference}
  state[k]=v;
  if(!objectives(state.target).includes(state.mode))state.mode='Attack';
  if(k==='order'){state.limit=10;list();return}
@@ -587,6 +625,11 @@ document.addEventListener('click',e=>{
  if(act==='compare')compare(n);
  if(act==='method')method();
  if(act==='guide')guide();
+ if(act==='tryFactor'&&hero&&state.priority==='Attack'&&Number.isSafeInteger(n)&&n>0){
+  if(!state.trial)state.previousReference=state.reference;
+  state.trial=state.troop;state.reference=val;$('modal').close();state.order='Rank';state.limit=10;state.query='';refresh()
+ }
+ if(act==='undoTrial')change('reference',state.previousReference);
  if(act==='six')six();
  if(act==='loadMarch'){
   const [troop,priority]=val.split('-');$('modal').close();state.priority=priority;change('troop',troop)
@@ -615,7 +658,7 @@ document.addEventListener('change',e=>{
  if(b.dataset.ratio!=null)b.value=state.mix[+b.dataset.ratio]
 });
 document.addEventListener('input',e=>{
- let b=e.target;if(b.id==='query'){selectedID='';state.query=b.value;state.limit=10;list()}
+ let b=e.target;if(b.matches('[data-count]')){inspectKills();return}if(b.id==='query'){selectedID='';state.query=b.value;state.limit=10;list()}
  if(b.id==='libq'){libraryQuery=b.value;shelf()}
  if(b.dataset.ratio!=null){state.mix[+b.dataset.ratio]=Math.max(0,Math.min(100,Number(b.value)||0));mixnote();calculate();feature();list()}
 });
@@ -740,7 +783,8 @@ const battleModel=(()=>{
   const factor=raw+scaling,value=factor*rate/100;
   const [one,five,note,extra]=effects(id,on,attack);
   const packets=[one,five,extra].map((p,i)=>p&&({...p,h,slot:i?5:1,prob:p.chance/100*(i?1:rate/100)})).filter(Boolean);
-  return {...base,h,attrs,raw,scaling,factor,rate,value,packets,note:note||(!five?'March-only fifth skill excluded on defense.':'')};
+  const troopStats={atk:attrs[0]/5,def:attrs[1]/5,hp:attrs[2]/5};
+  return {...base,h,attrs,troopStats,raw,scaling,factor,rate,value,packets,note:note||(!five?'March-only fifth skill excluded on defense.':'')};
  }
  function run(pair,options){
   let {a,b}=pair;
@@ -748,7 +792,11 @@ const battleModel=(()=>{
   const A=fighter(a,pair.A,attack),B=fighter(b,pair.B,attack);
   const packets=A.packets.concat(B.packets),links=[];
   const base={atk:0,def:0,hp:0,vs:0,dmg:0,guard:0,hit:0,dot:0,shield:0,crit:0,cd:0,skillCrit:0,skillCD:0,pierce:0,expose:0,weaken:0,cut:0,silence:0,stop:0};
-  for(const h of [a,b])for(const [key,v] of h.passives)base[key]+=v;
+  // Attribute help describes each hero. Adding both heroes' percentages is a model assumption.
+  for(const hero of [A,B]){
+   for(const [key,v] of Object.entries(hero.troopStats))base[key]+=v;
+   for(const [key,v] of hero.h.passives)base[key]+=v;
+  }
   const enemy={Cavalry:'Distance',Infantry:'Cavalry',Distance:'Infantry'}[a.troop];
   const share=options.opponent==='Mixed'?1/3:Number(options.opponent===enemy);
   for(const p of packets)if(p.requires){
@@ -781,7 +829,7 @@ const battleModel=(()=>{
   const offense=100*(troopOutput+skillOutput)/ref*up(m.dmg+share*m.vs)*up(m.expose);
   const survival=100*Math.sqrt(up(m.hp)*up(m.def))*up(m.guard)*up(m.weaken)*up(m.cut/2)*up((m.stop+m.silence)/2)*(1+m.shield/ref);
   const score=attack?offense**.75*survival**.25:offense**.25*survival**.75;
-  return {...pair,A,B,links,score,mean,primary,skill,offense,survival,share,enemy,attack,estimated:a.estimated||b.estimated,lead:attack&&[a,b].find(h=>h.id==='h7')};
+  return {...pair,A,B,links,score,mean,primary,skill,skillOutput,troopOutput,offense,survival,share,enemy,attack,estimated:a.estimated||b.estimated,lead:attack&&[a,b].find(h=>h.id==='h7')};
  }
  return {run};
 })();
